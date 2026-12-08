@@ -30,7 +30,7 @@ def week_stats(weeks_ago: int = 0) -> dict:
     accepted = [o for o in outreach if _in(o.get("accepted_on", ""), start, end)]
     return {
         "start": start.isoformat(), "end": end.isoformat(),
-        "per_day": {d.strftime("%a %m/%d"): sum(1 for a in applied if a["date_applied"][:10] == d.isoformat())
+        "per_day": {d.strftime("%m/%d %a"): sum(1 for a in applied if a["date_applied"][:10] == d.isoformat())
                     for d in days},
         "applied": len(applied), "interviews": changes["Interviewing"], "offers": changes["Offer"],
         "rejections": changes["Rejected"], "notes_sent": len(sent), "replies": len(replies),

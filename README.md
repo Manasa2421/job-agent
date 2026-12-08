@@ -7,6 +7,9 @@ It runs on your Mac in the background; open it in Chrome at http://localhost:850
 
 **Assistant (like Claude)**
 - Chat about anything, with replies that appear word by word
+- Work keeps going in the background: switch pages, refresh or close the tab, and the answer is
+  waiting when you come back (sidebar shows what Manu is working on; a pop-up when long work is done)
+- Stop, retry and copy buttons; chat list grouped by date with search; warm light and dark theme
 - Chat history: reopen past conversations from the sidebar
 - Attach files in chat: PDFs, Word files, images, text
 - Long-term memory of your skills, goals and preferences
@@ -36,6 +39,8 @@ To turn everything off, double-click `Stop-Manu-Agent.command`.
 ## Project structure
 - `app.py` app entry point and navigation; `views/` one file per page
 - `core.py` the agent brain (prompt, streaming, tool loop, model fallback)
+- `tasks.py` background work that keeps running when you switch pages
+- `.streamlit/config.toml` the look (colors, fonts)
 - `scheduler.py` background helper (email check, daily job search, morning pop-up, key warning)
 - `tools/` one file per feature; register new ones in `tools/__init__.py`
 - `storage.py` saving data safely (file lock so the app and helper never clash)

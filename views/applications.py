@@ -10,7 +10,7 @@ import storage
 from tools.applications import STATUSES, update_application
 from tools.email_sync import connect_email, disconnect_email, email_configured
 from tools.roles import ALL_SECTION, DATA_SECTION, is_data_role
-from views.common import download_buttons, flash, run_ai, show_flash
+from views.common import download_buttons, flash, is_running, show_flash, start_task, task_box
 
 
 def applications_page():
@@ -90,6 +90,8 @@ def all_view(apps):
 
 
 def _save_prep(app_id: int, key: str, text: str):
+    if not text:
+        return
     with storage.locked():
         data = storage.load()
         for a in data["applications"]:
@@ -114,46 +116,44 @@ def apply_helper(apps):
     need_jd = "Paste the job description first."
 
     st.markdown("**1. Check and prepare**")
-    if st.button("🧾 ATS check + application answers", type="primary", width="stretch"):
+    k_kit, k_res, k_cov, k_fu = (f"apply:{app_id}:{x}" for x in ("kit", "resume", "cover", "followup"))
+    if st.button("🧾 ATS check + application answers", type="primary", width="stretch",
+                 disabled=is_running(k_kit)):
         if not jd.strip():
             st.warning(need_jd)
         else:
             update_application(app_id, job_description=jd)
-            kit = run_ai(
-                f"Prepare my {job}.\n\nJob description:\n{jd}\n\nPlease: 1) run the ATS check and store the score "
-                f"with app_id {app_id}; 2) tell me exactly what to change in my resume, or say to keep it the same "
-                "if it's a strong match (never invent experience; flag anything I must confirm); 3) give short "
-                "answers to: Tell us about yourself, Why this company, Why this role. Use clear headings.",
-                spinner="Checking your resume and preparing answers...")
-            if kit:
-                _save_prep(app_id, "prep", kit)
-                flash("Your ATS check and answers are ready below.")
-                st.rerun()
+            start_task(k_kit, f"ATS check and answers for {app['company']}",
+                       f"Prepare my {job}.\n\nJob description:\n{jd}\n\nPlease: 1) run the ATS check and store the "
+                       f"score with app_id {app_id}; 2) tell me exactly what to change in my resume, or say to keep it "
+                       "the same if it's a strong match (never invent experience; flag anything I must confirm); "
+                       "3) give short answers to: Tell us about yourself, Why this company, Why this role. Use clear "
+                       "headings.", on_done=lambda t, i=app_id: _save_prep(i, "prep", t.result))
+            st.rerun()
+    task_box(k_kit, show_result=False, done_text="see the results at the bottom of this page")
 
     st.markdown("**2. Create documents (Word + PDF)**")
     c1, c2 = st.columns(2)
-    if c1.button("📄 Tailored resume", width="stretch"):
+    if c1.button("📄 Tailored resume", width="stretch", disabled=is_running(k_res)):
         if not jd.strip():
             st.warning(need_jd)
         else:
             update_application(app_id, job_description=jd)
-            done = run_ai(f"Create a tailored resume document for my {job} (app_id {app_id}). Call get_resume "
-                          f"first and use only my real experience.\n\nJob description:\n{jd}",
-                          spinner="Writing your tailored resume (about 1 minute)...")
-            if done:
-                flash("Your tailored resume is ready. Download it below, and read it once before uploading.")
-                st.rerun()
-    if c2.button("✉️ Cover letter", width="stretch"):
+            start_task(k_res, f"Tailored resume for {app['company']}",
+                       f"Create a tailored resume document for my {job} (app_id {app_id}). Call get_resume first "
+                       f"and use only my real experience.\n\nJob description:\n{jd}")
+            st.rerun()
+    if c2.button("✉️ Cover letter", width="stretch", disabled=is_running(k_cov)):
         if not jd.strip():
             st.warning(need_jd)
         else:
             update_application(app_id, job_description=jd)
-            done = run_ai(f"Create a cover letter document for my {job} (app_id {app_id}). Call get_resume first "
-                          f"and use only real facts.\n\nJob description:\n{jd}",
-                          spinner="Writing your cover letter...")
-            if done:
-                flash("Your cover letter is ready. Download it below.")
-                st.rerun()
+            start_task(k_cov, f"Cover letter for {app['company']}",
+                       f"Create a cover letter document for my {job} (app_id {app_id}). Call get_resume first "
+                       f"and use only real facts.\n\nJob description:\n{jd}")
+            st.rerun()
+    task_box(k_res, show_result=False, done_text="download it below and read it once before uploading")
+    task_box(k_cov, show_result=False, done_text="download it below")
 
     docs = [d for d in storage.load()["documents"] if d.get("app_id") == app_id]
     for d in sorted(docs, key=lambda d: d["created"], reverse=True):
@@ -175,14 +175,14 @@ def apply_helper(apps):
 
     if app["status"] == "Applied":
         st.markdown("**4. Follow up**")
-        if st.button("📧 Write a follow-up email", width="stretch"):
-            draft = run_ai(
-                f"Write a short, polite follow-up email for my {job}, applied on {app.get('date_applied')}. "
-                "Under 120 words, friendly and specific, using only real facts. Format exactly:\n"
-                "Subject: <subject line>\n\n<email body>", spinner="Writing your follow-up email...")
-            if draft:
-                _save_prep(app_id, "followup", draft)
-                st.rerun()
+        if st.button("📧 Write a follow-up email", width="stretch", disabled=is_running(k_fu)):
+            start_task(k_fu, f"Follow-up email for {app['company']}",
+                       f"Write a short, polite follow-up email for my {job}, applied on {app.get('date_applied')}. "
+                       "Under 120 words, friendly and specific, using only real facts. Reply with only the email, "
+                       "in exactly this format:\nSubject: <subject line>\n\n<email body>",
+                       on_done=lambda t, i=app_id: _save_prep(i, "followup", t.result))
+            st.rerun()
+        task_box(k_fu, show_result=False, done_text="edit it below")
         if app.get("followup"):
             draft = app["followup"].strip()
             subject, body = "", draft
@@ -201,6 +201,15 @@ def apply_helper(apps):
     if app.get("prep"):
         with st.expander("🧾 ATS check and application answers", expanded=True):
             st.markdown(app["prep"])
+
+
+def _save_email_summary(t):
+    if not t.result:
+        return
+    with storage.locked():
+        d = storage.load()
+        d["last_email_summary"], d["last_email_summary_at"] = t.result, storage.now()
+        storage.save(d)
 
 
 def email_view():
@@ -235,16 +244,12 @@ def email_view():
             st.markdown(data["last_email_summary"])
     c1, c2 = st.columns(2)
     days = c1.selectbox("Check emails from the last", [7, 14, 30], format_func=lambda d: f"{d} days")
-    if c2.button("📥 Check my email now", type="primary", width="stretch"):
-        summary = run_ai(f"Sync my job applications from my email for the last {days} days "
-                         f"(call sync_job_emails with days={days}). Reply with a short summary.",
-                         spinner="Reading your job emails and updating your tracker...")
-        if summary:
-            with storage.locked():
-                d = storage.load()
-                d["last_email_summary"], d["last_email_summary_at"] = summary, storage.now()
-                storage.save(d)
-            st.rerun()
+    if c2.button("📥 Check my email now", type="primary", width="stretch", disabled=is_running("email:check")):
+        start_task("email:check", "Checking your email for job updates",
+                   f"Sync my job applications from my email for the last {days} days "
+                   f"(call sync_job_emails with days={days}). Reply with a short summary.", on_done=_save_email_summary)
+        st.rerun()
+    task_box("email:check")
     if st.button("Disconnect email"):
         flash(disconnect_email())
         st.rerun()

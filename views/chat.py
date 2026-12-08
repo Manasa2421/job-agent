@@ -1,20 +1,22 @@
-"""💬 Chat: talk to Manu Agent like Claude, with past chats, file attachments and live typing."""
+"""💬 Chat: talk to Manu Agent like Claude - past chats, file attachments, live typing that keeps going
+in the background, stop / retry / copy."""
 import base64
+import html
 import re
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 import streamlit as st
 
 import storage
+import tasks
 from tools.daily import due_now
-from tools.documents import documents_since
-from views.common import download_buttons, stream_reply
+from views import chatui
 
 STARTERS = [
-    "Help me check a job description against my resume",
-    "Find Data Engineer and AI Data Engineer jobs posted this week in Dallas",
-    "Create a tailored resume and cover letter for my latest saved job",
-    "Give me my weekly report and what to focus on next",
+    ("🎯", "Check a job description against my resume"),
+    ("🔎", "Find Data Engineer and AI Data Engineer jobs posted this week in Dallas"),
+    ("📄", "Create a tailored resume and cover letter for my latest saved job"),
+    ("📈", "Give me my weekly report and what to focus on next"),
 ]
 FILE_TYPES = ["pdf", "png", "jpg", "jpeg", "gif", "webp", "docx", "txt", "md", "csv"]
 IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif",
@@ -32,19 +34,40 @@ def current_chat() -> dict:
     return chat
 
 
+def _group(updated: str) -> str:
+    day = updated[:10]
+    today = date.today()
+    if day == today.isoformat():
+        return "Today"
+    if day == (today - timedelta(days=1)).isoformat():
+        return "Yesterday"
+    if day >= (today - timedelta(days=7)).isoformat():
+        return "Previous 7 days"
+    if day >= (today - timedelta(days=30)).isoformat():
+        return "Previous 30 days"
+    return "Older"
+
+
 def sidebar_chat_list():
-    """Shown in the sidebar on the Chat page: new chat + recent chats."""
-    if st.button("➕ New chat", width="stretch", key="newchat"):
-        st.session_state.chat_id = None
-        st.rerun()
+    """Sidebar on the Chat page: new chat + recent chats grouped by date (like Claude)."""
     chats = storage.list_chats("chat")
     if not chats:
         return
-    st.caption("Recent chats")
+    query = st.text_input("Search chats", placeholder="🔍 Search chats", label_visibility="collapsed",
+                          key="chat_search")
+    if query:
+        chats = [c for c in chats if query.lower() in c["title"].lower()]
     active = st.session_state.get("chat_id")
-    for c in chats[:20]:
-        if st.button(("▸ " if c["id"] == active else "") + c["title"], key=f"chat_{c['id']}", width="stretch",
-                     type="secondary"):
+    busy = {t.meta.get("chat_id") for t in tasks.running() if t.kind == "chat"}
+    group = None
+    for c in chats[:40]:
+        g = _group(c["updated"])
+        if g != group:
+            st.caption(g)
+            group = g
+        label = ("⏳ " if c["id"] in busy else "") + c["title"]
+        if st.button(label, key=f"chat_{c['id']}", width="stretch",
+                     type="tertiary" if c["id"] != active else "secondary"):
             st.session_state.chat_id = c["id"]
             st.rerun()
     if active and any(c["id"] == active for c in chats):
@@ -111,6 +134,21 @@ def build_message(text: str, files: list):
     return blocks, history_text.strip()
 
 
+def first_name() -> str:
+    for m in storage.load()["memories"]:
+        found = re.search(r"\b(?i:name is) ([A-Z][a-z]+)", m["fact"]) or re.search(r"^([A-Z][a-z]+) [A-Z][a-z]+\b", m["fact"])
+        if found:
+            return found.group(1)
+    return ""
+
+
+def greeting() -> str:
+    h = datetime.now().hour
+    part = "Good morning" if h < 12 else "Good afternoon" if h < 17 else "Good evening"
+    name = first_name()
+    return f"{part}, {name}" if name else part
+
+
 def show_background_news():
     """Results of the background helper (email check, daily job search) since you last looked."""
     data = storage.load()
@@ -130,54 +168,35 @@ def show_background_news():
 
 def chat_page(web: bool):
     chat = current_chat()
-    if not chat["messages"]:
+    empty = not chat["messages"]
+    if empty:
+        st.markdown(f"<div class='manu-hello'>🤖 {greeting()}</div>", unsafe_allow_html=True)
+        st.markdown("<div class='manu-sub'>How can I help you today?</div>", unsafe_allow_html=True)
+        due = due_now()
+        if due:
+            st.warning("**Due today:** " + " | ".join(due))
         show_background_news()
-    due = due_now()
-    if due:
-        st.warning("**Due today:** " + " | ".join(due))
-
-    docs_by_id = {d["id"]: d for d in storage.load()["documents"]}
-    for i, msg in enumerate(chat["messages"]):
-        with st.chat_message(msg["role"], avatar="🤖" if msg["role"] == "assistant" else None):
-            st.markdown(msg["content"])
-            for doc_id in msg.get("docs", []):
-                if doc_id in docs_by_id:
-                    st.caption(f"📄 {docs_by_id[doc_id]['title']}")
-                    download_buttons(docs_by_id[doc_id], f"m{i}")
-
-    if not chat["messages"]:
-        st.markdown("### Hi, I'm Manu Agent. How can I help today?")
-        st.caption("Ask anything, paste a job description, or attach a file (PDF, Word, image) with the 📎 button.")
         cols = st.columns(2)
-        for i, text in enumerate(STARTERS):
-            if cols[i % 2].button(text, width="stretch", key=f"starter{i}"):
+        for i, (icon, text) in enumerate(STARTERS):
+            if cols[i % 2].button(f"{icon}  {text}", width="stretch", key=f"starter{i}"):
                 st.session_state.pending = text
                 st.rerun()
+    else:
+        st.markdown(f"<div class='manu-title'>{html.escape(chat['title'])}</div>", unsafe_allow_html=True)
+        chatui.render_messages(chat, web=web)
 
-    submitted = st.chat_input("Message Manu Agent...", accept_file="multiple", file_type=FILE_TYPES)
+    busy = chatui.render_status(chat, web=web)
+    submitted = st.chat_input("Reply to Manu..." if not empty else "How can I help you today?",
+                              accept_file="multiple", file_type=FILE_TYPES, disabled=busy, key="chat_box")
     pending = st.session_state.pop("pending", None)
     if submitted is not None:
         text, files = (submitted.text or "").strip(), list(submitted.files or [])
-    elif pending:
+    elif pending and not busy:
         text, files = pending, []
     else:
         return
     if not text and not files:
         return
-
     content, history_text = build_message(text, files)
-    with st.chat_message("user"):
-        st.markdown(history_text)
-    started = storage.now()
-    with st.chat_message("assistant", avatar="🤖"):
-        reply = stream_reply(chat["messages"], content, web=web)
-        if reply is None:
-            return
-        new_docs = documents_since(started)
-        for doc in new_docs:
-            st.caption(f"📄 {doc['title']}")
-            download_buttons(doc, "new")
-    chat["messages"].append({"role": "user", "content": history_text})
-    chat["messages"].append({"role": "assistant", "content": reply, "docs": [d["id"] for d in new_docs]})
-    storage.save_chat(chat)
+    chatui.send(chat, content, history_text, web=web)
     st.rerun()

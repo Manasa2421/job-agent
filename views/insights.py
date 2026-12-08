@@ -5,7 +5,7 @@ import streamlit as st
 import storage
 from tools.insights import excel_bytes, response_rate, skill_gaps, week_stats, weekly_report
 from tools.wishlist import add_wishlist_item
-from views.common import flash, goto, run_ai, show_flash
+from views.common import flash, goto, is_running, show_flash, start_task, task_box
 
 
 def insights_page():
@@ -48,14 +48,13 @@ def weekly_view():
         st.bar_chart(pd.DataFrame({"Applications": list(w["by_interest"].values())},
                                   index=list(w["by_interest"].keys())), horizontal=True)
 
-    if st.button("✨ What should I focus on next week?", type="primary"):
-        advice = run_ai("Here is my weekly job-search report:\n\n" + weekly_report() + "\n\nGive me 3-5 specific, "
-                        "practical things to focus on next week, based on these numbers and what you know about "
-                        "me. Be encouraging and concrete.", spinner="Thinking about your week...")
-        if advice:
-            st.session_state.week_advice = advice
-    if st.session_state.get("week_advice"):
-        st.info(st.session_state.week_advice)
+    if st.button("✨ What should I focus on next week?", type="primary", disabled=is_running("insights:advice")):
+        start_task("insights:advice", "Advice for next week",
+                   "Here is my weekly job-search report:\n\n" + weekly_report() + "\n\nGive me 3-5 specific, "
+                   "practical things to focus on next week, based on these numbers and what you know about me. "
+                   "Be encouraging and concrete.")
+        st.rerun()
+    task_box("insights:advice")
 
 
 def gaps_view():

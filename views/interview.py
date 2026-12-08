@@ -3,7 +3,8 @@ import streamlit as st
 
 import storage
 from tools.documents import create_text_document
-from views.common import download_buttons, flash, run_ai, show_flash, stream_reply
+from views import chatui
+from views.common import download_buttons, is_running, show_flash, start_task, task_box
 
 INTERVIEW_TYPES = {
     "Mixed (technical + behavioral)": "a mix of technical and behavioral questions",
@@ -57,8 +58,8 @@ def _start_form():
                 "jd": jd}
         chat = storage.new_chat(title=f"{role}" + (f" @ {company}" if company else ""), mode="interview", meta=meta)
         st.session_state.iv_chat = chat["id"]
-        st.session_state.iv_start = True
-        storage.save_chat(dict(chat, messages=[{"role": "user", "content": "Start the mock interview."}]))
+        chatui.send(chat, "Start the mock interview.", "Start the mock interview.", extra_system=interview_rules(meta),
+                    title=f"Mock interview: {chat['title']}")
         st.rerun()
 
 
@@ -83,33 +84,22 @@ def mock_view():
         st.session_state.pop("iv_chat", None)
         st.rerun()
     rules = interview_rules(chat.get("meta", {}))
-    msgs = chat["messages"]
-    for m in msgs[1:]:  # the first message is the hidden "Start the mock interview."
-        with st.chat_message(m["role"], avatar="🤖" if m["role"] == "assistant" else None):
-            st.markdown(m["content"])
-
-    if st.session_state.pop("iv_start", False) and len(msgs) == 1:
-        with st.chat_message("assistant", avatar="🤖"):
-            reply = stream_reply([], msgs[0]["content"], extra_system=rules)
-        if reply:
-            msgs.append({"role": "assistant", "content": reply})
-            storage.save_chat(chat)
-            st.rerun()
-        return
-
-    answer = st.chat_input("Type your answer...", key="iv_input")
-    if st.button("🏁 Finish and get my summary"):
+    chatui.render_messages(chat, skip_first=True, extra_system=rules)
+    busy = chatui.render_status(chat, extra_system=rules)
+    answer = st.chat_input("Type your answer...", key="iv_input", disabled=busy)
+    if not busy and len(chat["messages"]) > 2 and st.button("🏁 Finish and get my summary"):
         answer = "Please finish the interview now and give me my final summary."
-    if not answer:
-        return
-    with st.chat_message("user"):
-        st.markdown(answer)
-    with st.chat_message("assistant", avatar="🤖"):
-        reply = stream_reply(msgs, answer, extra_system=rules)
-    if reply:
-        msgs += [{"role": "user", "content": answer}, {"role": "assistant", "content": reply}]
-        storage.save_chat(chat)
+    if answer:
+        chatui.send(chat, answer, answer, extra_system=rules, title=f"Mock interview: {chat['title']}")
         st.rerun()
+
+
+def _save_prep_sheet(t):
+    """Runs in the background when the research is finished."""
+    if t.status == "done" and t.result:
+        m = t.meta
+        create_text_document(f"Prep sheet - {m['company']} ({m['role']})", t.result, kind="Prep sheet",
+                             company=m["company"], role=m["role"])
 
 
 def prep_view():
@@ -123,23 +113,20 @@ def prep_view():
     c1, c2 = st.columns(2)
     company = c1.text_input("Company", value=app["company"] if app else "", key=f"pp_co{pick}")
     role = c2.text_input("Role", value=app["role"] if app else "Data Engineer", key=f"pp_role{pick}")
-    if st.button("🏢 Create prep sheet", type="primary") and company:
-        md = run_ai(
-            f"Research {company} for my interview for the {role} role. Search the web, then write a prep sheet in "
-            "markdown with these sections: Company in 60 seconds; Products and customers; Recent news (last 6 "
-            "months, with dates); Tech and data stack (what's publicly known, say if unsure); Culture and values; "
-            "Likely interview questions for this role (8, with a one-line tip each, tied to my resume); Questions I "
-            "should ask them (5); My talking points (3 real things from my resume that fit). Be accurate; don't "
-            "invent facts. Reply with only the markdown.",
-            web=True, spinner="Researching the company (1-2 minutes)...", max_searches=8)
-        if md:
-            create_text_document(f"Prep sheet - {company} ({role})", md, kind="Prep sheet", company=company, role=role)
-            st.session_state.pp_last = md
-            flash("Your prep sheet is ready (also saved in 📁 Documents).")
-            st.rerun()
+    if st.button("🏢 Create prep sheet", type="primary", disabled=is_running("prep:sheet")) and company:
+        start_task("prep:sheet", f"Prep sheet for {company}",
+                   f"Research {company} for my interview for the {role} role. Search the web, then write a prep sheet "
+                   "in markdown with these sections: Company in 60 seconds; Products and customers; Recent news (last "
+                   "6 months, with dates); Tech and data stack (what's publicly known, say if unsure); Culture and "
+                   "values; Likely interview questions for this role (8, with a one-line tip each, tied to my resume); "
+                   "Questions I should ask them (5); My talking points (3 real things from my resume that fit). Be "
+                   "accurate; don't invent facts. Reply with only the markdown.",
+                   web=True, max_searches=8, meta={"company": company, "role": role}, on_done=_save_prep_sheet)
+        st.rerun()
+    t = task_box("prep:sheet", show_result=False, done_text="saved in 📁 Documents")
     docs = [d for d in storage.load()["documents"] if d["kind"] == "Prep sheet"]
-    if st.session_state.get("pp_last") and docs:
+    if t is not None and t.status in ("done", "stopped") and t.result and docs:
         latest = max(docs, key=lambda d: d["created"])
         download_buttons(latest, "pp")
         with st.expander("Read it here", expanded=True):
-            st.markdown(st.session_state.pp_last)
+            st.markdown(t.result)

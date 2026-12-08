@@ -6,7 +6,7 @@ import streamlit as st
 import storage
 from scheduler import job_alert_prompt
 from tools.applications import add_application
-from views.common import flash, role_sections, run_ai, show_flash
+from views.common import flash, is_running, role_sections, show_flash, start_task, task_box
 
 VISA_BADGE = {"Sponsors visas": "🟢 Sponsors visas", "Does not sponsor": "🔴 Does not sponsor",
               "Not stated": "⚪ Sponsorship not stated"}
@@ -34,17 +34,15 @@ def jobs_page():
         with st.expander(f"Latest daily search ({data['scheduler'].get('last_job_alert', '')})"):
             st.markdown(data["scheduler"]["last_job_alert_summary"])
 
-    with st.expander("🔎 Search now"):
+    with st.expander("🔎 Search now", expanded=is_running("jobs:search")):
         where = st.text_input("Location or preferences", value=s.get("job_location", ""),
                               placeholder="Dallas, TX or remote, entry level")
-        if st.button("Find new jobs for me", type="primary"):
+        if st.button("Find new jobs for me", type="primary", disabled=is_running("jobs:search")):
             prompt = job_alert_prompt(dict(s, job_location=where), interests).replace(
                 "Daily job alert.", "Find jobs now.").replace("last 24-48 hours", "last 7 days")
-            summary = run_ai(prompt, web=True, spinner="Searching the web for new jobs. This can take a minute...",
-                             max_searches=8)
-            if summary:
-                flash(summary)
-                st.rerun()
+            start_task("jobs:search", "Searching the web for new jobs", prompt, web=True, max_searches=8)
+            st.rerun()
+    task_box("jobs:search")
 
     leads = data["job_leads"]
     if not leads:

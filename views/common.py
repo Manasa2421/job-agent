@@ -62,47 +62,74 @@ def show_api_error(e: Exception, web: bool = False):
         st.error(f"Something went wrong: {e}")
 
 
-def run_ai(prompt, history=None, web: bool = False, spinner: str = "Working on it...", extra_system: str = "",
-           max_searches: int = 5):
-    """Runs one AI request with a spinner. Returns the reply text, or None if it failed (error is shown)."""
-    c = client()
-    if c is None:
-        show_api_error(core.MissingKeyError())
-        return None
-    try:
-        with st.spinner(spinner):
-            return core.run_turn(c, history or [], prompt, web=web, extra_system=extra_system,
-                                 max_searches=max_searches)
-    except (anthropic.APIError, core.MissingKeyError) as e:
-        show_api_error(e, web)
-        return None
+def start_task(key: str, title: str, prompt, *, web: bool = False, extra_system: str = "",
+               max_searches: int = 5, on_done=None, meta: dict = None):
+    """Starts AI work in the background. It keeps running when you switch pages."""
+    import tasks
+    return tasks.start(key, title, prompt, web=web, extra_system=extra_system, max_searches=max_searches,
+                       on_done=on_done, meta=meta)
 
 
-def stream_reply(history, content, web: bool = False, extra_system: str = ""):
-    """Shows the reply word by word as it's written (like Claude). Returns the text, or None on error."""
-    c = client()
-    if c is None:
-        show_api_error(core.MissingKeyError())
+@st.fragment(run_every=1)
+def _live_task(key: str):
+    import tasks
+    t = tasks.get(key)
+    if t is None or not t.running:
+        st.rerun(scope="app")  # finished: reload the page so it shows the result
+        return
+    with st.container(border=True):
+        secs = int(__import__("time").time() - t.started)
+        st.markdown(f"⏳ **{t.title}** · {secs}s")
+        if t.steps:
+            st.caption("🛠️ " + " → ".join(t.steps[-6:]))
+        if t.tool:
+            st.caption(f"🔧 {t.tool}...")
+        if t.text:
+            preview = t.text[-800:]
+            st.markdown(("..." if len(t.text) > 800 else "") + preview + " ▌")
+        if t.stopping:
+            st.caption("Stopping...")
+        elif st.button("⏹ Stop", key=f"stop_{key}"):
+            t.stop()
+    st.caption("You can switch pages. Manu keeps working, and the result will be here when you come back.")
+
+
+def task_box(key: str, *, show_result: bool = True, done_text: str = ""):
+    """Shows a background task: live progress while running, then its result or error.
+    Returns the task (or None)."""
+    import tasks
+    t = tasks.get(key)
+    if t is None:
         return None
-    status, box = st.empty(), st.empty()
-    text = ""
-    status.caption("💭 Thinking...")
-    try:
-        for kind, value in core.stream_turn(c, history, content, web=web, extra_system=extra_system):
-            if kind == "tool":
-                status.caption(f"🔧 {core.tool_label(value)}...")
-            else:
-                text += value
-                status.empty()
-                box.markdown(text + " ▌")
-    except (anthropic.APIError, core.MissingKeyError) as e:
-        status.empty()
-        box.markdown(text)
-        show_api_error(e, web)
-        return None
-    status.empty()
-    box.markdown(text or "_(no reply)_")
-    return text
+    if t.running:
+        _live_task(key)
+        return t
+    if t.status == "error":
+        st.error(t.error)
+        c1, c2 = st.columns([1, 5])
+        if c1.button("Dismiss", key=f"dis_{key}"):
+            tasks.clear(key)
+            st.rerun()
+        if t.error_is_key and c2.button("Open Settings", key=f"keyfix_{key}"):
+            tasks.clear(key)
+            goto("⚙️ Settings")
+        return t
+    with st.container(border=True):
+        c1, c2 = st.columns([6, 1])
+        c1.markdown(f"✅ **{t.title}**" + (" (stopped)" if t.status == "stopped" else "")
+                    + (f" · {done_text}" if done_text else ""))
+        if c2.button("Hide", key=f"hide_{key}", width="stretch"):
+            tasks.clear(key)
+            st.rerun()
+        if show_result and t.result:
+            st.markdown(t.result)
+    return t
+
+
+def is_running(key: str) -> bool:
+    import tasks
+    t = tasks.get(key)
+    return bool(t and t.running)
 
 
 def download_buttons(doc: dict, key: str):

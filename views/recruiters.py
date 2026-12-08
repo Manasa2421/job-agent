@@ -10,7 +10,9 @@ from tools.applications import add_application
 from tools.linkedin import import_linkedin_export
 from tools.outreach import CHANNELS, STATUSES as OUTREACH_STATUSES, log_outreach, update_outreach
 from tools.roles import is_data_role
-from views.common import flash, role_sections, run_ai, show_flash
+import core
+import tasks
+from views.common import flash, is_running, role_sections, show_flash, start_task, task_box
 
 # ---------- Recruiters ----------
 STATUS_ICON = {"Sent": "📤", "Accepted": "✅", "Replied": "💬", "They reached out": "📥", "Follow-up sent": "🔁",
@@ -96,12 +98,12 @@ def messages_view(items):
 
     if any(not o.get("company") for o in items):
         if st.button("✨ Fill in missing companies and roles with AI"):
-            done = run_ai("Call list_outreach. For every entry with no company, work out the company and job "
-                          "role from the note text and call update_outreach with them. Skip any you can't tell. "
-                          "Reply with a one-line summary.", spinner="Reading your notes...")
-            if done:
-                flash("Companies and roles filled in where the notes made it clear.")
-                st.rerun()
+            start_task("rec:fill", "Filling in companies and roles",
+                       "Call list_outreach. For every entry with no company, work out the company and job role from "
+                       "the note text and call update_outreach with them. Skip any you can't tell. Reply with a "
+                       "one-line summary.")
+            st.rerun()
+    task_box("rec:fill")
 
 
 def contacts_view(data):
@@ -129,20 +131,17 @@ def hiring_view(data):
         return
     picked = st.multiselect("Companies to check", companies, default=companies[:8],
                             help="Fewer companies = faster and cheaper (each search uses a little API credit).")
-    if st.button("🔥 Find who's hiring now", type="primary") and picked:
+    if st.button("🔥 Find who's hiring now", type="primary", disabled=is_running("rec:hiring")) and picked:
         prompt = ("Find who is actively hiring. Call list_recruiter_contacts first. Then for each of these companies: "
                   + ", ".join(picked) + ". Search the web for roles posted in the last 14 days (prioritize Data "
                   "Engineer and AI Data Engineer roles, but include other roles matching my interests) and for public "
                   "LinkedIn #hiring posts by my recruiter contacts there. Then call save_hiring_signals with every real "
                   "finding (include the recruiter's name when they work at that company, and a one-line next step). "
                   "Finish with a short summary of the best opportunities and who to message.")
-        summary = run_ai(prompt, web=True, spinner="Searching the web. This can take 1-2 minutes...",
-                         max_searches=min(4 + 2 * len(picked), 20))
-        if summary:
-            st.session_state.hiring_summary = summary
-            data = storage.load()
-    if st.session_state.get("hiring_summary"):
-        st.info(st.session_state.hiring_summary)
+        start_task("rec:hiring", "Finding who's hiring now", prompt, web=True,
+                   max_searches=min(4 + 2 * len(picked), 20))
+        st.rerun()
+    task_box("rec:hiring")
 
     signals = data.get("hiring", [])
     if data.get("hiring_updated"):
@@ -223,6 +222,16 @@ def import_view():
 
 
 
+def _shorten_if_needed(t):
+    """Runs in the background: if a connection note is too long, ask once more for a shorter one."""
+    limit = t.meta.get("limit") or 0
+    if t.status == "done" and limit and len(t.result) > limit:
+        shorter = core.run_turn(core.get_client(), [], f"Shorten this to under {limit - 20} characters, keeping it "
+                                                       f"natural. Reply with only the message:\n\n{t.result}")
+        if shorter:
+            t.text = shorter
+
+
 NOTE_TYPES = {"LinkedIn connection note (max 300 characters)": 300, "LinkedIn message": 0, "LinkedIn InMail": 0,
               "Email": 0}
 
@@ -247,7 +256,7 @@ def writer_view(data):
     extra = st.text_input("Anything to mention? (optional)", key="w_extra",
                           placeholder="e.g. I already applied on Monday; we both studied at UNT")
     limit = NOTE_TYPES[kind]
-    if st.button("✍️ Write it", type="primary") and name:
+    if st.button("✍️ Write it", type="primary", disabled=is_running("rec:writer")) and name:
         job_text = f"the {job['role']} role at {job['company']} (status: {job['status']})" if job else "roles at their company"
         prompt = (f"Write a {kind} to {name}" + (f", {title}" if title else "") + (f" at {company}" if company else "")
                   + f", about {job_text}. Use my resume (get_resume) and memory: only real facts. Sound like a "
@@ -255,14 +264,20 @@ def writer_view(data):
                   + (f"It MUST be under {limit - 20} characters including spaces. " if limit else "Under 120 words. ")
                   + (f"Also mention: {extra}. " if extra else "")
                   + "Reply with ONLY the message text (for an email, start with 'Subject: ...').")
-        text = run_ai(prompt, spinner="Writing...")
-        if text and limit and len(text) > limit:
-            text = run_ai(f"Shorten this to under {limit - 20} characters, keeping it natural. Reply with only "
-                          f"the message:\n\n{text}", spinner="Making it shorter...") or text
-        if text:
-            st.session_state.w_draft = {"text": text.strip().strip('"'), "name": name, "company": company,
-                                        "title": title, "kind": kind, "app_id": job["id"] if job else 0,
-                                        "role": job["role"] if job else ""}
+        st.session_state.pop("w_draft", None)
+        start_task("rec:writer", f"Writing a message to {name}", prompt, on_done=_shorten_if_needed,
+                   meta={"name": name, "company": company, "title": title, "kind": kind, "limit": limit,
+                         "app_id": job["id"] if job else 0, "role": job["role"] if job else ""})
+        st.rerun()
+    t = tasks.get("rec:writer")
+    if t is not None and t.running:
+        task_box("rec:writer")
+    elif t is not None and t.status == "error":
+        task_box("rec:writer")
+    elif t is not None and t.result and "w_draft" not in st.session_state:
+        st.session_state.w_draft = dict(t.meta, text=t.result.strip().strip('"'))
+        st.session_state.pop("w_text", None)
+        tasks.clear("rec:writer")
     draft = st.session_state.get("w_draft")
     if draft:
         text = st.text_area("Your message (you can edit it)", value=draft["text"], height=160, key="w_text")

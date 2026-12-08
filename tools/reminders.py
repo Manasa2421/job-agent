@@ -2,6 +2,7 @@
 import storage
 
 
+@storage.atomic
 def add_reminder(text: str, due_date: str, due_time: str = "", app_id: int = 0) -> str:
     data = storage.load()
     r = {"id": storage.new_id(data), "text": text, "due_date": due_date,
@@ -23,6 +24,7 @@ def list_reminders(include_done: bool = False) -> str:
     )
 
 
+@storage.atomic
 def complete_reminder(reminder_id: int) -> str:
     data = storage.load()
     for r in data["reminders"]:
@@ -33,6 +35,7 @@ def complete_reminder(reminder_id: int) -> str:
     return f"No reminder with id {reminder_id}."
 
 
+@storage.atomic
 def delete_reminder(reminder_id: int) -> str:
     data = storage.load()
     before = len(data["reminders"])

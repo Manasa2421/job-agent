@@ -2,6 +2,7 @@
 import storage
 
 
+@storage.atomic
 def remember(fact: str) -> str:
     data = storage.load()
     if any(m["fact"].lower() == fact.lower() for m in data["memories"]):
@@ -12,6 +13,7 @@ def remember(fact: str) -> str:
     return f"Remembered (#{m['id']}): {fact}"
 
 
+@storage.atomic
 def forget(memory_id: int) -> str:
     data = storage.load()
     before = len(data["memories"])

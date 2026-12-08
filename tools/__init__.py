@@ -1,8 +1,10 @@
 """Collects every tool module. To add a new feature: create tools/your_feature.py
 with TOOLS and FUNCTIONS, then add it to MODULES below."""
-from . import interests, applications, reminders, resume_ats, daily, memory, wishlist, jobs, email_sync
+from . import (applications, daily, documents, email_sync, hiring, insights, interests, jobs, memory, outreach,
+               reminders, resume_ats, wishlist)
 
-MODULES = [interests, applications, reminders, resume_ats, daily, memory, wishlist, jobs, email_sync]
+MODULES = [interests, applications, reminders, resume_ats, daily, memory, wishlist, jobs, email_sync,
+           outreach, hiring, documents, insights]
 
 TOOLS = []
 FUNCTIONS = {}

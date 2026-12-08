@@ -32,6 +32,7 @@ def _fmt(a) -> str:
     return f"#{a['id']} {a['role']} @ {a['company']} [{a['interest']}] - {a['status']}{applied}{ats}"
 
 
+@storage.atomic
 def add_application(company: str, role: str, interest: str, status: str = "Applied",
                     job_link: str = "", location: str = "", notes: str = "", date_applied: str = "",
                     job_description: str = "") -> str:
@@ -51,6 +52,7 @@ def add_application(company: str, role: str, interest: str, status: str = "Appli
     return "Added: " + _fmt(app) + extra
 
 
+@storage.atomic
 def update_application(app_id: int, status: str = "", notes: str = "", job_link: str = "",
                        job_description: str = "") -> str:
     data = storage.load()
@@ -97,6 +99,7 @@ def list_applications(interest: str = "", status: str = "", since_days: int = 0)
     return "\n".join(lines)
 
 
+@storage.atomic
 def delete_application(app_id: int) -> str:
     data = storage.load()
     before = len(data["applications"])

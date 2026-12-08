@@ -2,6 +2,7 @@
 import storage
 
 
+@storage.atomic
 def add_interest(name: str) -> str:
     data = storage.load()
     if any(i.lower() == name.lower() for i in data["interests"]):
@@ -11,6 +12,7 @@ def add_interest(name: str) -> str:
     return f"Added interest '{name}'. Interests now: {', '.join(data['interests'])}"
 
 
+@storage.atomic
 def remove_interest(name: str) -> str:
     data = storage.load()
     before = len(data["interests"])

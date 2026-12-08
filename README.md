@@ -1,32 +1,44 @@
 # 🤖 Manu Agent
 
 A personal AI assistant app (Python + Claude API + Streamlit) with job-search superpowers.
+It runs on your Mac in the background; open it in Chrome at http://localhost:8501.
 
 ## Features
-- Chat about anything, like Claude or ChatGPT, in a browser app
-- Long-term memory: learns your skills, goals and preferences
-- Optional web search: find real job openings and research companies
-- ATS resume check against any job description, with honest rewrite suggestions
-- Application tracker grouped by interest area
-- Wishlist (jobs, companies, skills, goals) with reminders
-- Job updates: finds new postings on the web, save them with one click
-- Apply helper: ATS check, resume changes, cover letter and answers in one click; follow-up reminders set automatically
-- Reminders and a daily update
+
+**Assistant (like Claude)**
+- Chat about anything, with replies that appear word by word
+- Chat history: reopen past conversations from the sidebar
+- Attach files in chat: PDFs, Word files, images, text
+- Long-term memory of your skills, goals and preferences
+- Optional web search; choice of Claude model (Sonnet 5.5 by default)
+
+**Job search**
+- Applications tracker grouped by interest, with a "This week" view
+- Automatic tracking from Gmail confirmation, rejection and interview emails
+- Daily job alerts (Data Engineer and AI Data Engineer first), scored against your resume,
+  with visa sponsorship labels
+- ATS check against any job description, with honest rewrite suggestions
+- Tailored resume and cover letter as Word + PDF files
+- Follow-up email writer, recruiter message writer (300-character LinkedIn notes)
+- Recruiter tracker with LinkedIn data import (sent notes, accepts, replies, hiring now)
+- Mock interviews with scores and feedback; company prep sheets
+- Weekly report, skill gap tracker, Excel export
+- Wishlist, reminders, daily update, morning pop-up on your Mac
+- API key expiry warning, and key updates from Settings (no Terminal needed)
 
 ## Setup (Mac)
-```bash
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env     # then put your API key in .env
-```
+Double-click `Install-Manu-Agent.command` once. It moves the project to `~/manu-agent`, sets up
+Python and starts two background services: the app and a background helper (`scheduler.py`).
 
-## Run
-- App: double-click `Start-Job-Agent.command` (or `streamlit run app.py`)
-- Terminal version: `python agent.py`
+After installing an update, double-click `Restart-Manu-Agent.command`.
+To turn everything off, double-click `Stop-Manu-Agent.command`.
 
 ## Project structure
-- `app.py` browser app, `agent.py` terminal version
-- `core.py` the agent brain (prompt + tool loop)
-- `tools/` one file per feature; add new features here and register them in `tools/__init__.py`
-- `data/` your private data (never committed)
+- `app.py` app entry point and navigation; `views/` one file per page
+- `core.py` the agent brain (prompt, streaming, tool loop, model fallback)
+- `scheduler.py` background helper (email check, daily job search, morning pop-up, key warning)
+- `tools/` one file per feature; register new ones in `tools/__init__.py`
+- `storage.py` saving data safely (file lock so the app and helper never clash)
+- `scripts/services.sh` installs and restarts the background services
+- `agent.py` terminal version
+- `data/` your private data and `.env` your keys (never committed)

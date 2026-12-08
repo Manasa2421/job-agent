@@ -12,3 +12,7 @@ venv/
 
 # Mac
 .DS_Store
+
+# Temporary files
+*.tmp
+.env.tmp

@@ -66,7 +66,18 @@ def _has_keyword(text: str, keyword: str) -> bool:
     return False
 
 
-def ats_check(required_keywords: list, preferred_keywords: list = None, app_id: int = 0) -> str:
+def keyword_match(keywords: list):
+    """Percent of keywords found in the saved resume (None if no resume or no keywords)."""
+    if not keywords or not storage.RESUME_FILE.exists():
+        return None
+    text = storage.RESUME_FILE.read_text(encoding="utf-8").lower()
+    hits = sum(1 for k in keywords if _has_keyword(text, k))
+    return round(100 * hits / len(keywords))
+
+
+@storage.atomic
+def ats_check(required_keywords: list, preferred_keywords: list = None, app_id: int = 0,
+              company: str = "", role: str = "") -> str:
     if not storage.RESUME_FILE.exists():
         return "No resume loaded yet. Ask the user for the path to their resume file first."
     resume = storage.RESUME_FILE.read_text(encoding="utf-8")
@@ -95,12 +106,19 @@ def ats_check(required_keywords: list, preferred_keywords: list = None, app_id: 
     if words > 900:
         checks.append(f"Resume is long ({words} words); 400-800 is typical")
 
+    data = storage.load()
     if app_id:
-        data = storage.load()
         for a in data["applications"]:
             if a["id"] == app_id:
                 a["ats_score"] = score
-                storage.save(data)
+                company = company or a["company"]
+                role = role or a["role"]
+    # Remembered for the Skill gaps report
+    data["ats_history"].append({"date": storage.today(), "app_id": app_id or None, "company": company,
+                                "role": role, "score": score, "missing_required": req_miss,
+                                "missing_preferred": pref_miss, "matched": req_hit + pref_hit})
+    data["ats_history"] = data["ats_history"][-300:]
+    storage.save(data)
 
     return (
         f"ATS SCORE: {score}%\n"
@@ -129,7 +147,7 @@ TOOLS = [
             "Score the saved resume against a job description. YOU extract the keywords from the JD first: "
             "hard skills, tools, technologies, certifications, degrees and key qualifications (short phrases, "
             "not sentences). Use '|' for alternatives, e.g. 'JavaScript|JS'. Optionally link to an application id "
-            "to store the score."
+            "to store the score. Pass company and role when known (used for the skill gap report)."
         ),
         "input_schema": {
             "type": "object",
@@ -137,6 +155,8 @@ TOOLS = [
                 "required_keywords": {"type": "array", "items": {"type": "string"}},
                 "preferred_keywords": {"type": "array", "items": {"type": "string"}},
                 "app_id": {"type": "integer"},
+                "company": {"type": "string"},
+                "role": {"type": "string"},
             },
             "required": ["required_keywords"],
         },

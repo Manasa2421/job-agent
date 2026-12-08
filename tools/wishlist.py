@@ -4,6 +4,7 @@ import storage
 CATEGORIES = ["Job", "Company", "Skill to learn", "Personal", "Other"]
 
 
+@storage.atomic
 def add_wishlist_item(item: str, category: str = "Other", remind_date: str = "", notes: str = "") -> str:
     data = storage.load()
     w = {"id": storage.new_id(data), "item": item, "category": category,
@@ -28,6 +29,7 @@ def list_wishlist(category: str = "", include_done: bool = False) -> str:
     return "\n".join(lines)
 
 
+@storage.atomic
 def complete_wishlist_item(item_id: int) -> str:
     data = storage.load()
     for w in data["wishlist"]:
@@ -38,6 +40,7 @@ def complete_wishlist_item(item_id: int) -> str:
     return f"No wishlist item with id {item_id}."
 
 
+@storage.atomic
 def delete_wishlist_item(item_id: int) -> str:
     data = storage.load()
     before = len(data["wishlist"])

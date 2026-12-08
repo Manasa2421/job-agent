@@ -37,6 +37,33 @@ def daily_update() -> str:
     if not wish_due:
         lines.append(f"  No wishlist reminders this week ({len(wish)} item(s) on your wishlist).")
 
+    outreach = data.get("outreach", [])
+    if outreach:
+        week_ago_o = (today - timedelta(days=7)).isoformat()
+        sent_week = sum(1 for o in outreach if o["date_sent"] >= week_ago_o)
+        waiting = sum(1 for o in outreach if o["status"] in ("Sent", "Accepted", "Follow-up sent"))
+        replies = sum(1 for o in outreach if o["status"] == "Replied")
+        lines += ["", "🤝 RECRUITER OUTREACH",
+                  f"  Notes sent in the last 7 days: {sent_week} | Waiting for reply: {waiting} | Replies: {replies}"]
+
+    new_jobs = sorted([j for j in data.get("job_leads", []) if j.get("found_on") == t],
+                      key=lambda j: j.get("match") or -1, reverse=True)
+    if new_jobs:
+        lines += ["", f"🆕 NEW JOBS FOUND TODAY: {len(new_jobs)} (best matches first)"]
+        for j in new_jobs[:3]:
+            m = f"{j['match']}% match" if j.get("match") is not None else "match not scored"
+            lines.append(f"  • {j['title']} @ {j['company']} ({m})")
+
+    expires = data["settings"].get("key_expires", "")
+    if expires:
+        try:
+            days_left = (date.fromisoformat(expires) - today).days
+        except ValueError:
+            days_left = None
+        if days_left is not None and days_left <= 7:
+            lines += ["", f"🔑 YOUR CLAUDE API KEY EXPIRES {'TODAY' if days_left == 0 else f'IN {days_left} DAYS' if days_left > 0 else 'ALREADY (EXPIRED)'}"
+                      f" ({expires}). Create a new key and add it in Settings."]
+
     apps = data["applications"]
     cutoff = (today - timedelta(days=FOLLOW_UP_AFTER_DAYS)).isoformat()
     follow = [a for a in apps if a["status"] == "Applied" and a["last_updated"] <= cutoff]

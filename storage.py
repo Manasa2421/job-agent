@@ -243,3 +243,25 @@ def write_env(set_values: dict, remove: tuple = ()) -> None:
     os.environ.update(set_values)
     for k in remove:
         os.environ.pop(k, None)
+
+
+# ---------- Where you left off (survives refresh, new tabs and restarts) ----------
+
+UI_FILE = DATA_DIR / "ui_state.json"
+
+
+def ui_get(key: str, default=None):
+    try:
+        return json.loads(UI_FILE.read_text(encoding="utf-8")).get(key, default)
+    except (OSError, json.JSONDecodeError):
+        return default
+
+
+def ui_set(**values) -> None:
+    with locked():
+        try:
+            state = json.loads(UI_FILE.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            state = {}
+        state.update(values)
+        _safe_write(UI_FILE, state)

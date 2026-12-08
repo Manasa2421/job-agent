@@ -57,14 +57,29 @@ def _start_form():
         meta = {"role": role, "company": company, "style": INTERVIEW_TYPES[style], "questions": int(questions),
                 "jd": jd}
         chat = storage.new_chat(title=f"{role}" + (f" @ {company}" if company else ""), mode="interview", meta=meta)
-        st.session_state.iv_chat = chat["id"]
+        open_interview(chat["id"])
         chatui.send(chat, "Start the mock interview.", "Start the mock interview.", extra_system=interview_rules(meta),
                     title=f"Mock interview: {chat['title']}")
         st.rerun()
 
 
+def open_interview(chat_id):
+    st.session_state.iv_chat = chat_id
+    storage.ui_set(last_interview=chat_id)
+    if chat_id:
+        st.query_params["iv"] = chat_id
+    elif "iv" in st.query_params:
+        del st.query_params["iv"]
+
+
 def mock_view():
+    if st.query_params.get("iv"):
+        st.session_state.iv_chat = st.query_params["iv"]
+    elif "iv_chat" not in st.session_state:  # refresh / new tab: continue where you left off
+        st.session_state.iv_chat = storage.ui_get("last_interview")
     chat = storage.load_chat(st.session_state["iv_chat"]) if st.session_state.get("iv_chat") else None
+    if chat is not None and st.query_params.get("iv") != chat["id"]:
+        st.query_params["iv"] = chat["id"]
     if chat is None:
         st.markdown("Practise with a realistic interview. Manu Agent asks one question at a time, scores your answer "
                     "and shows how to make it stronger.")
@@ -74,14 +89,14 @@ def mock_view():
             st.caption("Past mock interviews")
             for c in past[:10]:
                 if st.button(f"{c['title']} · {c['updated']}", key=f"iv_{c['id']}"):
-                    st.session_state.iv_chat = c["id"]
+                    open_interview(c["id"])
                     st.rerun()
         return
 
     c1, c2 = st.columns([3, 1])
     c1.subheader(chat["title"])
     if c2.button("⬅️ Back", width="stretch"):
-        st.session_state.pop("iv_chat", None)
+        open_interview(None)
         st.rerun()
     rules = interview_rules(chat.get("meta", {}))
     chatui.render_messages(chat, skip_first=True, extra_system=rules)

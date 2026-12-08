@@ -122,6 +122,6 @@ def render_status(chat: dict, *, web: bool = False, extra_system: str = "") -> b
             st.rerun()
         if t.error_is_key and c3.button("Open Settings", key=f"err_key{chat['id']}"):
             tasks.clear(task_key(chat["id"]))
-            st.session_state.goto = "⚙️ Settings"
-            st.rerun()
+            from views.common import goto
+            goto("⚙️ Settings")
     return False

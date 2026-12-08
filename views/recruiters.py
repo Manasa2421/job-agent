@@ -265,6 +265,7 @@ def writer_view(data):
                   + (f"Also mention: {extra}. " if extra else "")
                   + "Reply with ONLY the message text (for an email, start with 'Subject: ...').")
         st.session_state.pop("w_draft", None)
+        storage.ui_set(writer_draft=None)
         start_task("rec:writer", f"Writing a message to {name}", prompt, on_done=_shorten_if_needed,
                    meta={"name": name, "company": company, "title": title, "kind": kind, "limit": limit,
                          "app_id": job["id"] if job else 0, "role": job["role"] if job else ""})
@@ -276,11 +277,16 @@ def writer_view(data):
         task_box("rec:writer")
     elif t is not None and t.result and "w_draft" not in st.session_state:
         st.session_state.w_draft = dict(t.meta, text=t.result.strip().strip('"'))
+        storage.ui_set(writer_draft=st.session_state.w_draft)
         st.session_state.pop("w_text", None)
         tasks.clear("rec:writer")
+    if "w_draft" not in st.session_state and storage.ui_get("writer_draft"):  # refresh: keep the draft
+        st.session_state.w_draft = storage.ui_get("writer_draft")
     draft = st.session_state.get("w_draft")
     if draft:
-        text = st.text_area("Your message (you can edit it)", value=draft["text"], height=160, key="w_text")
+        text = st.text_area("Your message (you can edit it)", value=draft["text"], height=160, key="w_text",
+                            on_change=lambda: storage.ui_set(writer_draft=dict(st.session_state.w_draft,
+                                                                               text=st.session_state.w_text)))
         n = len(text)
         lim = NOTE_TYPES[draft["kind"]]
         if lim:
@@ -295,4 +301,5 @@ def writer_view(data):
             flash(log_outreach(draft["name"], draft["company"], role=draft["role"], message=text, channel=channel,
                                recruiter_title=draft["title"], app_id=draft["app_id"]))
             st.session_state.pop("w_draft", None)
+            storage.ui_set(writer_draft=None)
             st.rerun()

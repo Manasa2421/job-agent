@@ -35,12 +35,14 @@ def show_flash():
         st.success(st.session_state.pop("flash"))
 
 
-def goto(page: str, pending: str = None):
-    """Open another page (optionally with a message to send in Chat)."""
-    st.session_state.goto = page
+def goto(label: str, pending: str = None, new_chat: bool = False):
+    """Open another page (optionally a new chat, or with a message to send in Chat)."""
+    import nav
     if pending:
         st.session_state.pending = pending
-    st.rerun()
+    if new_chat or pending:
+        st.session_state.new_chat_requested = True
+    st.switch_page(nav.page(label))
 
 
 def show_api_error(e: Exception, web: bool = False):

@@ -107,12 +107,18 @@ def apply_helper(apps):
         return
     order = sorted(apps, key=lambda a: (a["status"] != "Saved", -a["id"]))
     labels = {f"#{a['id']} {a['role']} @ {a['company']} ({a['status']})": a["id"] for a in order}
-    app_id = labels[st.selectbox("Choose a job", list(labels))]
+    ids = list(labels.values())
+    remembered = storage.ui_get("apply_app")
+    pick = st.selectbox("Choose a job", list(labels), index=ids.index(remembered) if remembered in ids else 0,
+                        key="apply_pick", on_change=lambda: storage.ui_set(apply_app=labels[st.session_state.apply_pick]))
+    app_id = labels[pick]
     app = next(a for a in apps if a["id"] == app_id)
     job = f"application #{app_id}: {app['role']} at {app['company']}"
 
     jd = st.text_area("Job description", value=app.get("job_description", ""), height=180, key=f"jd{app_id}",
-                      placeholder="Paste the job description here so Manu Agent can tailor everything.")
+                      placeholder="Paste the job description here so Manu Agent can tailor everything. "
+                                  "It's saved automatically.",
+                      on_change=lambda i=app_id: update_application(i, job_description=st.session_state[f"jd{i}"]))
     need_jd = "Paste the job description first."
 
     st.markdown("**1. Check and prepare**")
@@ -189,8 +195,10 @@ def apply_helper(apps):
             if draft.lower().startswith("subject:"):
                 first, _, rest = draft.partition("\n")
                 subject, body = first.split(":", 1)[1].strip(), rest.strip()
-            subject = st.text_input("Subject", value=subject, key=f"fus{app_id}")
-            body = st.text_area("Email", value=body, height=220, key=f"fub{app_id}")
+            def keep_edits(i=app_id):
+                _save_prep(i, "followup", f"Subject: {st.session_state[f'fus{i}']}\n\n{st.session_state[f'fub{i}']}")
+            subject = st.text_input("Subject", value=subject, key=f"fus{app_id}", on_change=keep_edits)
+            body = st.text_area("Email", value=body, height=220, key=f"fub{app_id}", on_change=keep_edits)
             e1, e2 = st.columns(2)
             e1.link_button("Open in Mail", f"mailto:?subject={quote(subject)}&body={quote(body)}", width="stretch")
             if e2.button("I sent it", width="stretch"):

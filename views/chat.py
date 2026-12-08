@@ -24,13 +24,38 @@ IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "g
 MAX_IMAGE_MB, MAX_PDF_MB, MAX_TEXT_CHARS = 5, 25, 40000
 
 
+def open_chat(chat_id):
+    """Opens a chat and remembers it (in the web address and on disk), like Claude's chat links."""
+    st.session_state.chat_id = chat_id
+    storage.ui_set(last_chat=chat_id)
+    if chat_id:
+        st.query_params["c"] = chat_id
+    elif "c" in st.query_params:
+        del st.query_params["c"]
+
+
 def current_chat() -> dict:
-    chat = None
-    if st.session_state.get("chat_id"):
-        chat = storage.load_chat(st.session_state.chat_id)
+    if st.session_state.pop("new_chat_requested", False):
+        open_chat(None)
+    else:
+        address = st.query_params.get("c")
+        if address and address != st.session_state.get("chat_id"):
+            found = storage.load_chat(address)
+            if found and found.get("mode", "chat") == "chat":
+                st.session_state.chat_id = address
+                storage.ui_set(last_chat=address)
+        if "chat_id" not in st.session_state:  # a fresh tab or a refresh: continue where you left off
+            st.session_state.chat_id = storage.ui_get("last_chat")
+    chat_id = st.session_state.get("chat_id")
+    chat = storage.load_chat(chat_id) if chat_id else None
     if chat is None or chat.get("mode", "chat") != "chat":
-        chat = storage.new_chat()
+        chat = storage.new_chat()  # saved (and put in the address) when you send the first message
         st.session_state.chat_id = chat["id"]
+        if "c" in st.query_params:
+            del st.query_params["c"]
+    elif st.query_params.get("c") != chat["id"]:
+        st.query_params["c"] = chat["id"]
+        storage.ui_set(last_chat=chat["id"])
     return chat
 
 
@@ -68,12 +93,12 @@ def sidebar_chat_list():
         label = ("⏳ " if c["id"] in busy else "") + c["title"]
         if st.button(label, key=f"chat_{c['id']}", width="stretch",
                      type="tertiary" if c["id"] != active else "secondary"):
-            st.session_state.chat_id = c["id"]
+            open_chat(c["id"])
             st.rerun()
     if active and any(c["id"] == active for c in chats):
         if st.button("🗑️ Delete this chat", width="stretch", key="delchat"):
             storage.delete_chat(active)
-            st.session_state.chat_id = None
+            open_chat(None)
             st.rerun()
 
 
@@ -199,4 +224,5 @@ def chat_page(web: bool):
         return
     content, history_text = build_message(text, files)
     chatui.send(chat, content, history_text, web=web)
+    open_chat(chat["id"])
     st.rerun()

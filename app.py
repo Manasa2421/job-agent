@@ -1,42 +1,26 @@
 """Manu Agent - your personal AI assistant app, in your browser (http://localhost:8501).
 It runs in the background after Install-Manu-Agent.command. Each page lives in the views/ folder.
 AI work runs in background tasks (tasks.py), so it keeps going when you switch pages."""
+import os
+
 import streamlit as st
 
+import nav
 import storage
 import tasks
 from tools.resume_ats import load_resume
-from views.applications import applications_page
-from views.chat import chat_page, sidebar_chat_list
+from views.chat import sidebar_chat_list
 from views.common import client, goto, key_days_left
-from views.documents import documents_page
-from views.insights import insights_page
-from views.interview import interview_page
-from views.jobs import jobs_page
-from views.planner import daily_page, memory_page, reminders_page, wishlist_page
-from views.recruiters import recruiters_page
-from views.settings import settings_page
 
 st.set_page_config(page_title="Manu Agent", page_icon="🤖", layout="wide")
 
-PAGES = {
-    "💬 Chat": None,
-    "📰 Job updates": jobs_page,
-    "📋 Applications": applications_page,
-    "🤝 Recruiters": recruiters_page,
-    "🎤 Interview prep": interview_page,
-    "📊 Insights": insights_page,
-    "📁 Documents": documents_page,
-    "⭐ Wishlist": wishlist_page,
-    "🔔 Reminders": reminders_page,
-    "📅 Daily update": daily_page,
-    "🧠 Memory": memory_page,
-    "⚙️ Settings": settings_page,
-}
-
 CSS = """
 <style>
-/* ---------- Sidebar navigation: clean list instead of round radio buttons ---------- */
+/* ---------- Sidebar navigation ---------- */
+[data-testid="stSidebar"] [data-testid="stPageLink"] a { border-radius: 0.6rem; padding: 0.3rem 0.65rem; }
+[data-testid="stSidebar"] [data-testid="stPageLink"] a:hover { background: rgba(127,127,127,0.12); }
+[data-testid="stSidebar"] [data-testid="stPageLink"] a[aria-current="page"] { background: rgba(127,127,127,0.2); }
+[data-testid="stSidebar"] [data-testid="stPageLink"] a[aria-current="page"] p { font-weight: 600; }
 [data-testid="stSidebar"] [data-testid="stRadioOption"] { width: 100%; padding: 0.38rem 0.65rem; margin: 0 0 1px 0;
   border-radius: 0.6rem; cursor: pointer; }
 [data-testid="stSidebar"] [data-testid="stRadioOption"]:hover { background: rgba(127,127,127,0.12); }
@@ -77,10 +61,8 @@ CHAT_WIDTH = """
 </style>
 """
 
-if "goto" in st.session_state:
-    st.session_state.page = st.session_state.pop("goto")
-if st.session_state.get("page") not in PAGES:
-    st.session_state.page = "💬 Chat"
+pages = nav.build(os.environ.get("MANU_START_PAGE", "💬 Chat"))
+current = st.navigation(list(pages.values()), position="hidden")
 st.markdown(CSS, unsafe_allow_html=True)
 
 
@@ -108,19 +90,23 @@ def activity_panel():
 
 
 # ---------- Sidebar ----------
+on_chat = current.title == "Chat"
 with st.sidebar:
     st.markdown("<div class='manu-brand'>🤖 Manu Agent</div>", unsafe_allow_html=True)
     if st.button("✏️ New chat", width="stretch", key="newchat_top", type="primary"):
-        st.session_state.chat_id = None
-        goto("💬 Chat")
-    page = st.radio("Go to", list(PAGES), key="page", label_visibility="collapsed")
+        goto("💬 Chat", new_chat=True)
+    for label, page in pages.items():
+        st.page_link(page, label=page.title, icon=page.icon, width="stretch")
     activity_panel()
-    if page == "💬 Chat":
+    if on_chat:
         st.divider()
         sidebar_chat_list()
     st.divider()
-    web = st.toggle("🌐 Web search in chat", key="web_search",
-                    help="Lets Manu Agent search the internet for jobs, companies and current info.")
+    if "web_search" not in st.session_state:
+        st.session_state.web_search = bool(storage.ui_get("web", False))
+    st.toggle("🌐 Web search in chat", key="web_search",
+              on_change=lambda: storage.ui_set(web=st.session_state.web_search),
+              help="Lets Manu Agent search the internet for jobs, companies and current info.")
     with st.expander("📄 Resume"):
         if storage.RESUME_FILE.exists():
             words = len(storage.RESUME_FILE.read_text(encoding="utf-8").split())
@@ -145,12 +131,10 @@ if client() is None or (left is not None and left <= 7):
         text = f"🔑 Your Claude API key expires in {left} day(s) ({storage.settings()['key_expires']}). Create a new one."
     c1, c2 = st.columns([5, 1])
     c1.warning(text)
-    if page != "⚙️ Settings" and c2.button("Open Settings", width="stretch"):
+    if current.title != "Settings" and c2.button("Open Settings", width="stretch"):
         goto("⚙️ Settings")
 
 # ---------- Page ----------
-if page == "💬 Chat":
+if on_chat:
     st.markdown(CHAT_WIDTH, unsafe_allow_html=True)
-    chat_page(web)
-else:
-    PAGES[page]()
+current.run()

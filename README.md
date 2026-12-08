@@ -9,6 +9,9 @@ It runs on your Mac in the background; open it in Chrome at http://localhost:850
 - Chat about anything, with replies that appear word by word
 - Work keeps going in the background: switch pages, refresh or close the tab, and the answer is
   waiting when you come back (sidebar shows what Manu is working on; a pop-up when long work is done)
+- Nothing is lost on refresh: every page and chat has its own web address, the browser's Back and
+  Forward buttons work, and a new tab opens where you left off (open chat, interview, selected job,
+  typed job description, message drafts, web search switch)
 - Stop, retry and copy buttons; chat list grouped by date with search; warm light and dark theme
 - Chat history: reopen past conversations from the sidebar
 - Attach files in chat: PDFs, Word files, images, text
@@ -37,7 +40,7 @@ After installing an update, double-click `Restart-Manu-Agent.command`.
 To turn everything off, double-click `Stop-Manu-Agent.command`.
 
 ## Project structure
-- `app.py` app entry point and navigation; `views/` one file per page
+- `app.py` app entry point and sidebar; `nav.py` page addresses; `views/` one file per page
 - `core.py` the agent brain (prompt, streaming, tool loop, model fallback)
 - `tasks.py` background work that keeps running when you switch pages
 - `.streamlit/config.toml` the look (colors, fonts)
